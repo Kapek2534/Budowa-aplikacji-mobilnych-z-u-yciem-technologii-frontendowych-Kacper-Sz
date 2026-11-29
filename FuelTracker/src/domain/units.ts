@@ -35,6 +35,22 @@ export function formatVolume(volumeMl: number): string {
   return `${formatIntAsDecimal(volumeMl, 3)} l`;
 }
 
+export function formatRefuelCount(count: number): string {
+  if (count === 1) {
+    return '1 tankowanie';
+  }
+  const lastDigit = count % 10;
+  const lastTwoDigits = count % 100;
+  if (lastDigit >= 2 && lastDigit <= 4 && (lastTwoDigits < 12 || lastTwoDigits > 14)) {
+    return `${count} tankowania`;
+  }
+  return `${count} tankowań`;
+}
+
+export function formatConsumption(consumptionHundredths: number): string {
+  return `${formatIntAsDecimal(consumptionHundredths, 2)} l/100 km`;
+}
+
 export function formatOdometer(odometerKm: number): string {
   return `${odometerKm.toLocaleString('pl-PL')} km`;
 }

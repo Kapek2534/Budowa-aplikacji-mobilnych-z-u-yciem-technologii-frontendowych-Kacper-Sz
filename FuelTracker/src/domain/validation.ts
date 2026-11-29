@@ -5,9 +5,16 @@ import {
   RefuelInput,
   Result,
   ValidationErrors,
+  Vehicle,
   VehicleInput,
 } from './types';
-import { formatDate, formatOdometer, isValidIsoDate, parseDecimalToInt } from './units';
+import {
+  formatDate,
+  formatIntAsDecimal,
+  formatOdometer,
+  isValidIsoDate,
+  parseDecimalToInt,
+} from './units';
 
 export const VEHICLE_NAME_MAX_LENGTH = 50;
 export const ODOMETER_MAX_KM = 2_000_000;
@@ -176,4 +183,19 @@ export function checkOdometerOrder(
   }
 
   return null;
+}
+
+export function toRefuelInput(refuel: Refuel): RefuelInput {
+  return {
+    vehicleId: refuel.vehicleId,
+    date: refuel.date,
+    odometerKm: String(refuel.odometerKm),
+    liters: formatIntAsDecimal(refuel.volumeMl, 3),
+    cost: formatIntAsDecimal(refuel.costCents, 2),
+    isFullTank: refuel.isFullTank,
+  };
+}
+
+export function toVehicleInput(vehicle: Vehicle): VehicleInput {
+  return { name: vehicle.name, fuelType: vehicle.fuelType };
 }

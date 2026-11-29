@@ -44,4 +44,6 @@ export type ValidationErrors<T> = Partial<Record<keyof T, string>>;
 
 export type Result<TValue, TInput> =
   | { ok: true; value: TValue }
-  | { ok: false; errors: ValidationErrors<TInput> };
+  | { ok: false; errors: ValidationErrors<TInput>; message?: string };
+
+export type DeleteResult = { ok: true } | { ok: false; message: string };

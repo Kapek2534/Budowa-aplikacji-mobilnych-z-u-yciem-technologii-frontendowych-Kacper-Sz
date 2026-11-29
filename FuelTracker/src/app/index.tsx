@@ -1,34 +1,31 @@
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyState } from '../components/EmptyState';
 import { LoadingState } from '../components/LoadingState';
-import { MessageBanner } from '../components/MessageBanner';
+import { NoticeBanner } from '../components/NoticeBanner';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { RefuelFilters } from '../components/RefuelFilters';
 import { RefuelListItem } from '../components/RefuelListItem';
 import { colors, MIN_TOUCH_SIZE, spacing } from '../components/theme';
+import { DEFAULT_REFUEL_QUERY, queryRefuels, RefuelQuery } from '../domain/refuelQuery';
 import { useFuelData } from '../state/FuelDataContext';
-
-const NOTICE_DURATION_MS = 3000;
 
 export default function RefuelListScreen() {
   const router = useRouter();
-  const { vehicles, refuels, status, notice, clearNotice, reload } = useFuelData();
+  const { vehicles, refuels, status, reload } = useFuelData();
+  const [query, setQuery] = useState<RefuelQuery>(DEFAULT_REFUEL_QUERY);
 
   const vehicleNames = useMemo(
     () => new Map(vehicles.map((vehicle) => [vehicle.id, vehicle.name])),
     [vehicles],
   );
-
-  useEffect(() => {
-    if (!notice) {
-      return;
-    }
-    const timeout = setTimeout(clearNotice, NOTICE_DURATION_MS);
-    return () => clearTimeout(timeout);
-  }, [notice, clearNotice]);
+  const visibleRefuels = useMemo(
+    () => queryRefuels(refuels, vehicles, query),
+    [refuels, vehicles, query],
+  );
 
   const header = (
     <Stack.Screen
@@ -37,7 +34,7 @@ export default function RefuelListScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Pojazdy"
-            accessibilityHint="Otwiera listę pojazdów"
+            accessibilityHint="Otwiera listę pojazdów i podsumowanie spalania"
             onPress={() => router.push('/vehicles')}
             style={styles.headerButton}
           >
@@ -71,20 +68,43 @@ export default function RefuelListScreen() {
     );
   }
 
+  const listEmpty =
+    refuels.length === 0 ? (
+      <EmptyState
+        title="Brak tankowań"
+        message="Nie masz jeszcze żadnych zapisanych tankowań. Dodaj pierwsze, aby zacząć śledzić spalanie."
+      />
+    ) : (
+      <EmptyState
+        title="Brak wyników"
+        message="Żadne tankowanie nie pasuje do wyszukiwania lub wybranych filtrów."
+        actionTitle="Wyczyść filtry"
+        onAction={() => setQuery(DEFAULT_REFUEL_QUERY)}
+      />
+    );
+
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
       {header}
       <FlatList
-        data={refuels}
+        data={visibleRefuels}
         keyExtractor={(refuel) => refuel.id}
-        contentContainerStyle={[styles.list, refuels.length === 0 && styles.listEmpty]}
-        ListHeaderComponent={notice ? <MessageBanner message={notice} type="success" /> : undefined}
-        ListEmptyComponent={
-          <EmptyState
-            title="Brak tankowań"
-            message="Nie masz jeszcze żadnych zapisanych tankowań. Dodaj pierwsze, aby zacząć śledzić spalanie."
-          />
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.list, visibleRefuels.length === 0 && styles.listEmpty]}
+        ListHeaderComponent={
+          <>
+            <NoticeBanner />
+            {refuels.length > 0 ? (
+              <RefuelFilters
+                query={query}
+                vehicles={vehicles}
+                resultCount={visibleRefuels.length}
+                onChange={setQuery}
+              />
+            ) : null}
+          </>
         }
+        ListEmptyComponent={listEmpty}
         renderItem={({ item }) => (
           <RefuelListItem
             refuel={item}
