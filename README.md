@@ -26,11 +26,11 @@ Główne biblioteki: `expo-router` (nawigacja), `expo-sqlite` (lokalna baza dany
 
 ```text
 FuelTracker/src/
-├── app/          # ekrany (Expo Router): lista, szczegóły i formularz tankowania, pojazdy
+├── app/          # ekrany (Expo Router): tankowania (lista, szczegóły, dodawanie, edycja), pojazdy (lista, podsumowanie, dodawanie, edycja)
 ├── components/   # komponenty UI wielokrotnego użytku
 ├── state/        # FuelDataContext - stan współdzielony
 ├── services/     # przypadki użycia (walidacja + zapis)
-├── domain/       # typy, walidacja, jednostki (bez React i SQLite)
+├── domain/       # typy, walidacja, jednostki, spalanie, wyszukiwanie i sortowanie (bez React i SQLite)
 └── data/         # schemat SQLite, migracje, repozytoria
 ```
 
@@ -66,7 +66,7 @@ npx expo-doctor
 
 ## Testy
 
-Testy automatyczne - do uzupełnienia (Lab 4). Wyniki testów manualnych z Lab 2: [reports/lab-02.md](reports/lab-02.md#t5-weryfikacja-działania-i-wnioski).
+Testy automatyczne - do uzupełnienia (Lab 4). Wyniki testów manualnych: Lab 2 - [reports/lab-02.md](reports/lab-02.md#t5-weryfikacja-działania-i-wnioski), Lab 3 (pełny CRUD, reguły biznesowe, trwałość) - [reports/lab-03.md](reports/lab-03.md#t6-weryfikacja-manualna-i-refleksja).
 
 ## Zakres funkcji
 
@@ -74,8 +74,9 @@ Testy automatyczne - do uzupełnienia (Lab 4). Wyniki testów manualnych z Lab 2
 - [x] Architektura, model danych (Pojazd 1:N Tankowanie), nawigacja, warstwa danych SQLite (Lab 2)
 - [x] Dodawanie i przeglądanie tankowań (lista, szczegóły) z walidacją i trwałym zapisem (Lab 2)
 - [x] Dodawanie i przeglądanie pojazdów (Lab 2)
-- [ ] Edycja i usuwanie tankowań, edycja pojazdów, blokada usunięcia pojazdu z tankowaniami (Lab 3)
-- [ ] Wyszukiwanie, filtrowanie, sortowanie, obliczanie spalania l/100 km (Lab 3)
+- [x] Edycja i usuwanie tankowań (z potwierdzeniem), edycja pojazdów, usuwanie pojazdu z blokadą przy istniejących tankowaniach (Lab 3)
+- [x] Wyszukiwanie po nazwie pojazdu, filtrowanie po pojeździe i rodzaju tankowania, sortowanie po dacie lub nazwie w obu kierunkach (Lab 3)
+- [x] Obliczanie spalania l/100 km między tankowaniami do pełna z uwzględnieniem tankowań częściowych, podsumowanie pojazdu (Lab 3)
 - [ ] Testy automatyczne i CI (Lab 4)
 
 ## Znane ograniczenia
@@ -83,6 +84,8 @@ Testy automatyczne - do uzupełnienia (Lab 4). Wyniki testów manualnych z Lab 2
 - Aplikacja jest uruchamiana i testowana na Androidzie i IOS.
 - Data tankowania wpisywana jest jako tekst `RRRR-MM-DD` (domyślnie dzisiejsza), bez kalendarza.
 - Aplikacja działa w Expo Go - dodanie biblioteki natywnej spoza Expo Go wymagałoby development builda.
+- Kryteria wyszukiwania i filtrów nie są zapamiętywane po zamknięciu aplikacji.
+- Po każdej zmianie wczytywana jest cała baza - wystarczające dla setek tankowań, przy tysiącach należałoby stronicować zapytania.
 
 ## Wykorzystanie AI
 

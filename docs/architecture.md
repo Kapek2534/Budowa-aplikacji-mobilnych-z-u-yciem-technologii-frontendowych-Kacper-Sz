@@ -11,16 +11,16 @@ Aplikacja ma trzy warstwy z jednym kierunkiem zależności: **prezentacja → lo
 flowchart TD
     subgraph UI["Warstwa prezentacji (src/app, src/components)"]
         Screens["Ekrany Expo Router<br/>lista, szczegóły, formularze"]
-        Components["Komponenty wielokrotnego użytku<br/>FormField, OptionGroup, EmptyState, MessageBanner"]
+        Components["Komponenty wielokrotnego użytku<br/>RefuelForm, VehicleForm, RefuelFilters,<br/>FormField, OptionGroup, DetailRow, EmptyState, NoticeBanner"]
     end
 
     subgraph State["Stan współdzielony (src/state)"]
-        Context["FuelDataContext<br/>vehicles, refuels, loading, error<br/>addVehicle(), addRefuel(), reload()"]
+        Context["FuelDataContext<br/>vehicles, refuels, status, notice<br/>add/edit/remove Vehicle i Refuel, reload()"]
     end
 
     subgraph Logic["Logika aplikacji i domeny (src/services, src/domain)"]
-        Services["Serwisy (przypadki użycia)<br/>createVehicle, createRefuel"]
-        Domain["Domena (czyste funkcje)<br/>typy, walidacja, konwersja jednostek"]
+        Services["Serwisy (przypadki użycia)<br/>create/update/delete Vehicle i Refuel"]
+        Domain["Domena (czyste funkcje)<br/>typy, walidacja, jednostki,<br/>spalanie, wyszukiwanie i sortowanie"]
     end
 
     subgraph Data["Warstwa danych (src/data)"]
@@ -45,18 +45,21 @@ Strzałki ciągłe pokazują wywołania, przerywane - powrót danych do widoku.
 
 ```text
 FuelTracker/
-├── app.json                 # konfiguracja Expo (pluginy: expo-router, expo-sqlite)
+├── app.json                 # konfiguracja Expo (pluginy: expo-router, expo-sqlite, expo-status-bar)
 ├── package.json             # main: expo-router/entry
 └── src/
     ├── app/                 # ekrany (routing plikowy Expo Router)
     │   ├── _layout.tsx      # Stack + SQLiteProvider + FuelDataProvider
-    │   ├── index.tsx        # lista tankowań
+    │   ├── index.tsx        # lista tankowań z wyszukiwaniem, filtrami i sortowaniem
     │   ├── refuels/
-    │   │   ├── new.tsx      # formularz dodawania tankowania
-    │   │   └── [id].tsx     # szczegóły tankowania
+    │   │   ├── new.tsx      # dodawanie tankowania
+    │   │   ├── [id].tsx     # szczegóły tankowania, spalanie, usuwanie
+    │   │   └── edit/[id].tsx # edycja tankowania
     │   └── vehicles/
-    │       ├── index.tsx    # lista pojazdów
-    │       └── new.tsx      # formularz dodawania pojazdu
+    │       ├── index.tsx    # lista pojazdów ze średnim spalaniem
+    │       ├── new.tsx      # dodawanie pojazdu
+    │       ├── [id].tsx     # podsumowanie pojazdu, usuwanie z blokadą
+    │       └── edit/[id].tsx # edycja pojazdu
     ├── components/          # komponenty UI wielokrotnego użytku
     ├── state/               # FuelDataContext (stan współdzielony)
     ├── services/            # przypadki użycia: walidacja + zapis
@@ -69,7 +72,7 @@ FuelTracker/
 | `app/`, `components/` | Wyświetlanie danych, stan pól formularza, nawigacja, komunikaty | Ekran formularza pokazuje błąd pod polem „Litry” |
 | `state/` | Jedno źródło prawdy o danych dla wszystkich ekranów | Po dodaniu tankowania lista odświeża się automatycznie |
 | `services/` | Połączenie walidacji z zapisem (przypadek użycia) | `createRefuel` sprawdza przebieg względem innych tankowań pojazdu i zapisuje rekord |
-| `domain/` | Reguły biznesowe jako czyste funkcje | `validateRefuel` blokuje litry ≤ 0 |
+| `domain/` | Reguły biznesowe jako czyste funkcje | `validateRefuel` blokuje litry ≤ 0, `calculateConsumptionSegments` liczy spalanie, `queryRefuels` filtruje i sortuje |
 | `data/` | SQL, mapowanie wierszy na encje, migracje | `refuelRepository.insert()` |
 
 ## 3. Model danych
@@ -118,7 +121,9 @@ erDiagram
 
 - Relacja `Pojazd (1) → (N) Tankowanie` przez `refuels.vehicle_id REFERENCES vehicles(id) ON DELETE RESTRICT`, z włączonym `PRAGMA foreign_keys = ON`.
 - **Tworzenie tankowania:** serwis sprawdza, czy pojazd istnieje (BR-04), a baza dodatkowo odrzuca nieistniejący klucz obcy.
-- **Usuwanie pojazdu (Lab 3):** blokowane, jeśli pojazd ma tankowania - serwis zlicza powiązane rekordy i zwraca czytelny komunikat, a `ON DELETE RESTRICT` jest drugą linią obrony. Nie powstają osierocone rekordy.
+- **Usuwanie pojazdu:** blokowane, jeśli pojazd ma tankowania - serwis zlicza powiązane rekordy i zwraca czytelny komunikat, a `ON DELETE RESTRICT` jest drugą linią obrony. Nie powstają osierocone rekordy.
+- **Usuwanie tankowania:** zawsze dozwolone (po potwierdzeniu) - tankowanie nie ma rekordów zależnych; po usunięciu spalanie pojazdu przelicza się automatycznie.
+- **Zmiana pojazdu przy edycji tankowania:** reguła przebiegu jest sprawdzana względem tankowań nowego pojazdu, a klucz obcy gwarantuje, że pojazd istnieje.
 - Ograniczenia `CHECK` w schemacie (`volume_ml > 0`, `cost_cents > 0`, `fuel_type IN (...)`) chronią dane nawet przy błędzie w warstwie logiki.
 
 ### Migracje
@@ -129,12 +134,28 @@ Schemat tworzy funkcja `migrateDb` wywoływana przez `SQLiteProvider` przy starc
 
 | ID | Reguła | Gdzie |
 |---|---|---|
-| BR-01 | Litry i koszt > 0; przebieg nie może maleć względem wcześniejszych tankowań pojazdu i nie może przekraczać późniejszych | `domain/validation.ts`, `services/refuelService.ts` (porównanie z innymi tankowaniami) |
-| BR-02 | Spalanie l/100 km między kolejnymi tankowaniami do pełna, z uwzględnieniem tankowań częściowych pomiędzy | `domain/consumption.ts` (Lab 3) |
+| BR-01 | Litry i koszt > 0; przebieg nie może maleć względem wcześniejszych tankowań pojazdu i nie może przekraczać późniejszych (przy edycji edytowany rekord jest pomijany) | `domain/validation.ts`, `services/refuelService.ts` (porównanie z innymi tankowaniami) |
+| BR-02 | Spalanie l/100 km między kolejnymi tankowaniami do pełna, z uwzględnieniem tankowań częściowych pomiędzy | `domain/consumption.ts` |
 | BR-03 | Nazwa pojazdu niepusta; liczby i daty zgodne z typem i zakresem (data poprawna i nie z przyszłości, licznik 0-2 000 000 km, maks. 2 miejsca po przecinku dla kwoty i 3 dla litrów) | `domain/validation.ts` |
 | BR-04 | Tankowanie wymaga istniejącego pojazdu; usunięcie pojazdu z tankowaniami blokowane | `services/`, klucz obcy w SQLite |
 
 Walidacja zwraca obiekt `{ pole: komunikat }`, który formularz wyświetla pod odpowiednimi polami. Błędne dane nigdy nie trafiają do repozytorium.
+
+### Obliczanie spalania (BR-02)
+
+`calculateConsumptionSegments` sortuje tankowania pojazdu chronologicznie (data, potem przebieg) i dzieli je na odcinki między kolejnymi tankowaniami do pełna. Dla odcinka: `litry = suma litrów wszystkich tankowań po poprzednim „do pełna” aż do bieżącego „do pełna” włącznie`, `dystans = przebieg bieżący - przebieg poprzedniego „do pełna”`, `spalanie = litry / dystans × 100`. Tankowania częściowe przed pierwszym „do pełna” są pomijane (nie wiadomo, ile paliwa było w baku). Obliczenia działają na mililitrach i zwracają setne części l/100 km jako liczbę całkowitą, więc nie ma błędów float. Średnie spalanie pojazdu to suma litrów wszystkich odcinków podzielona przez sumę ich dystansów (a nie średnia ze średnich).
+
+Przykład: do pełna przy 120 000 km, częściowe 20 l przy 120 300 km, do pełna 25 l przy 120 600 km → (20 + 25) / 600 × 100 = **7,50 l/100 km**.
+
+### Wyszukiwanie, filtrowanie i sortowanie (FR-05 - FR-07)
+
+`queryRefuels(refuels, vehicles, query)` w `domain/refuelQuery.ts` - czysta funkcja wywoływana w `useMemo` na liście tankowań:
+
+- wyszukiwanie: fragment nazwy pojazdu, bez rozróżniania wielkości liter (tankowanie nie ma własnego pola tekstowego, więc zgodnie z FR-05 przeszukiwane jest pole tekstowe encji nadrzędnej);
+- filtry: pojazd (FR-06 - encja nadrzędna) i rodzaj tankowania do pełna / częściowe (pole domenowe);
+- sortowanie: data albo nazwa pojazdu, kierunek rosnąco / malejąco (FR-07).
+
+Kryteria to stan lokalny ekranu listy - nie są zapisywane w bazie.
 
 ## 5. Zarządzanie stanem i przepływ danych
 
@@ -143,6 +164,13 @@ Walidacja zwraca obiekt `{ pole: komunikat }`, który formularz wyświetla pod o
 - **Źródło prawdy:** baza SQLite. Po każdym zapisie kontekst ponownie wczytuje dane z bazy, a React renderuje ekrany z nowym stanem.
 
 Wybór: **React Context + hooki** zamiast Redux/Zustand - aplikacja ma dwie encje i kilka ekranów, więc dodatkowa biblioteka nie jest uzasadniona.
+
+### Edycja i usuwanie
+
+- **Edycja:** ekran `refuels/edit/[id]` odczytuje `id` z adresu, wypełnia wspólny `RefuelForm` danymi rekordu (`toRefuelInput`) i wywołuje `editRefuel(id, form)`. Serwis `updateRefuel` sprawdza, czy rekord istnieje, waliduje dane i wykonuje `UPDATE ... WHERE id = ?` - nigdy `INSERT`, więc edycja nie tworzy duplikatu. Jeśli `UPDATE` nie zmieni żadnego wiersza, użytkownik dostaje komunikat „To tankowanie nie istnieje lub zostało usunięte”. Przycisk „Zapisz” jest blokowany na czas zapisu, co chroni przed podwójnym wysłaniem.
+- **Usuwanie tankowania:** okno potwierdzenia z datą, litrami i kosztem → `removeRefuel(id)` → `DELETE` → kontekst wczytuje dane ponownie → powrót do listy z komunikatem „Usunięto tankowanie.”.
+- **Usuwanie pojazdu:** gdy pojazd ma tankowania, serwis `deleteVehicle` od razu zwraca komunikat blokady (bez okna potwierdzenia, bo nic nie zostanie usunięte); gdy nie ma - okno potwierdzenia i `DELETE`.
+- Po każdej zmianie kontekst wczytuje dane z bazy, więc lista, szczegóły, podsumowanie i spalanie pokazują aktualne wartości bez ręcznego odświeżania.
 
 ### Przepływ po naciśnięciu „Zapisz” (dodanie tankowania)
 
@@ -189,6 +217,13 @@ flowchart LR
     Vehicles -- "+ Dodaj" --> VehicleForm["Formularz pojazdu<br/>/vehicles/new"]
     VehicleForm -- "Zapisz / Wstecz" --> Vehicles
     Form -- "brak pojazdów → Dodaj pojazd" --> VehicleForm
+    Details -- "Edytuj" --> EditForm["Edycja tankowania<br/>/refuels/edit/[id]"]
+    EditForm -- "Zapisz / Wstecz" --> Details
+    Details -- "Usuń + potwierdzenie" --> List
+    Vehicles -- "dotknięcie pojazdu" --> Summary["Podsumowanie pojazdu<br/>/vehicles/[id]"]
+    Summary -- "Edytuj" --> VehicleEdit["Edycja pojazdu<br/>/vehicles/edit/[id]"]
+    VehicleEdit -- "Zapisz / Wstecz" --> Summary
+    Summary -- "Usuń (brak tankowań)" --> Vehicles
 ```
 
 ## 7. Obsługa błędów i stanów UI
@@ -200,7 +235,13 @@ flowchart LR
 | Błędy walidacji | Komunikat pod każdym błędnym polem, zapis zablokowany |
 | Błąd zapisu w bazie | Komunikat „Nie udało się zapisać…”, dane w formularzu pozostają do ponownej próby |
 | Błąd odczytu przy starcie | Komunikat z przyciskiem „Spróbuj ponownie” |
-| Rekord nie istnieje (np. zły `id`) | Ekran szczegółów pokazuje „Nie znaleziono tankowania” |
+| Rekord nie istnieje (np. zły `id`) | Ekran szczegółów lub edycji pokazuje „Nie znaleziono tankowania / pojazdu” |
+| Brak wyników wyszukiwania lub filtrów | „Brak wyników” z przyciskiem „Wyczyść filtry” (odróżnione od pustej bazy) |
+| Usunięcie pojazdu z tankowaniami | Czerwony komunikat „Nie można usunąć pojazdu…, ponieważ ma N tankowań. Najpierw usuń jego tankowania.” |
+| Usunięcie (tankowanie, pusty pojazd) | Okno potwierdzenia „Anuluj / Usuń”, po usunięciu zielony komunikat |
+| Błąd usuwania w bazie | Komunikat „Nie udało się usunąć danych. Spróbuj ponownie.”, rekord pozostaje |
+| Za mało danych do spalania | „Brak danych” i wyjaśnienie, że potrzebne są co najmniej dwa tankowania do pełna |
+| Sukces zapisu, edycji, usunięcia | Zielony komunikat na ekranie docelowym, znika po 3 s |
 
 ## 8. Biblioteki
 
