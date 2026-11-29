@@ -6,6 +6,8 @@ export interface VehicleRepository {
   findAll(): Promise<Vehicle[]>;
   findById(id: string): Promise<Vehicle | null>;
   insert(vehicle: Vehicle): Promise<void>;
+  update(vehicle: Vehicle): Promise<boolean>;
+  delete(id: string): Promise<boolean>;
 }
 
 interface VehicleRow {
@@ -46,6 +48,21 @@ export function createVehicleRepository(db: SQLiteDatabase): VehicleRepository {
         vehicle.fuelType,
         vehicle.createdAt,
       );
+    },
+
+    async update(vehicle) {
+      const result = await db.runAsync(
+        'UPDATE vehicles SET name = ?, fuel_type = ? WHERE id = ?',
+        vehicle.name,
+        vehicle.fuelType,
+        vehicle.id,
+      );
+      return result.changes > 0;
+    },
+
+    async delete(id) {
+      const result = await db.runAsync('DELETE FROM vehicles WHERE id = ?', id);
+      return result.changes > 0;
     },
   };
 }

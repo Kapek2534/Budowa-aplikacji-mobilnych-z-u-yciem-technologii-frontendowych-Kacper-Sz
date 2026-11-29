@@ -6,7 +6,10 @@ export interface RefuelRepository {
   findAll(): Promise<Refuel[]>;
   findById(id: string): Promise<Refuel | null>;
   findByVehicle(vehicleId: string): Promise<Refuel[]>;
+  countByVehicle(vehicleId: string): Promise<number>;
   insert(refuel: Refuel): Promise<void>;
+  update(refuel: Refuel): Promise<boolean>;
+  delete(id: string): Promise<boolean>;
 }
 
 interface RefuelRow {
@@ -55,6 +58,14 @@ export function createRefuelRepository(db: SQLiteDatabase): RefuelRepository {
       return rows.map(toRefuel);
     },
 
+    async countByVehicle(vehicleId) {
+      const row = await db.getFirstAsync<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM refuels WHERE vehicle_id = ?',
+        vehicleId,
+      );
+      return row?.count ?? 0;
+    },
+
     async insert(refuel) {
       await db.runAsync(
         `INSERT INTO refuels
@@ -69,6 +80,27 @@ export function createRefuelRepository(db: SQLiteDatabase): RefuelRepository {
         refuel.isFullTank ? 1 : 0,
         refuel.createdAt,
       );
+    },
+
+    async update(refuel) {
+      const result = await db.runAsync(
+        `UPDATE refuels
+          SET vehicle_id = ?, date = ?, odometer_km = ?, volume_ml = ?, cost_cents = ?, is_full_tank = ?
+          WHERE id = ?`,
+        refuel.vehicleId,
+        refuel.date,
+        refuel.odometerKm,
+        refuel.volumeMl,
+        refuel.costCents,
+        refuel.isFullTank ? 1 : 0,
+        refuel.id,
+      );
+      return result.changes > 0;
+    },
+
+    async delete(id) {
+      const result = await db.runAsync('DELETE FROM refuels WHERE id = ?', id);
+      return result.changes > 0;
     },
   };
 }
